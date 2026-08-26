@@ -1,0 +1,62 @@
+// Prisma schema — PostgreSQL (Neon/Supabase free tier both work unmodified)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum QualificationLevel {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+model Lead {
+  id        String   @id @default(cuid())
+  company   String
+  website   String
+  service   String
+  budget    String? // free text: budgets come in as ranges, "flexible", currencies, etc.
+  goal      String
+  createdAt DateTime @default(now())
+
+  qualifications Qualification[]
+
+  @@index([createdAt])
+}
+
+model Qualification {
+  id     String @id @default(cuid())
+  leadId String
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  qualification QualificationLevel
+  confidence    Int // 0-100, model's self-reported confidence
+  reasoning     Json // string[] — bullet-point reasons behind the qualification
+  missingInfo   Json // string[] — fields/details that would sharpen the qualification
+  nextAction    String // single recommended next step
+
+  // Multi-factor scores (0-100)
+  budgetFitScore       Int?
+  goalClarityScore     Int?
+  websiteCredibilityScore Int?
+
+  // Website verification evidence
+  websiteVerified      Boolean @default(false)
+  websiteStatusCode    Int?
+  websiteTitle         String?
+  websiteFetchTime     Int? // milliseconds
+
+  modelUsed        String // e.g. "gemini-2.5-flash"
+  inputHash        String // sha256 of normalized lead input — used for cache/idempotency
+  rawModelResponse Json // full parsed JSON response, kept for auditability/debugging
+
+  createdAt DateTime @default(now())
+
+  @@index([leadId])
+  @@unique([inputHash])
+}
