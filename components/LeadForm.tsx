@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, FormEvent } from "react";
+import { useState, FormEvent, useEffect, useRef } from "react";
 
 type FormState = {
   company: string;
@@ -19,6 +19,8 @@ type Result = {
   cached?: boolean;
 };
 
+type WebsiteVerificationStatus = "idle" | "checking" | "verified" | "invalid" | "error";
+
 const EMPTY: FormState = { company: "", website: "", service: "", budget: "", goal: "" };
 
 const QUAL_STYLES: Record<Result["qualification"], string> = {
@@ -33,10 +35,70 @@ export default function LeadForm() {
   const [status, setStatus] = useState<"idle" | "loading" | "error" | "success">("idle");
   const [errorMessage, setErrorMessage] = useState("");
   const [result, setResult] = useState<Result | null>(null);
+  const [websiteStatus, setWebsiteStatus] = useState<WebsiteVerificationStatus>("idle");
+  const [websiteMessage, setWebsiteMessage] = useState("");
+  const [isHttps, setIsHttps] = useState(false);
+  const debounceRef = useRef<NodeJS.Timeout>();
 
   const update = (field: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm((prev) => ({ ...prev, [field]: e.target.value }));
   };
+
+  // Real-time website verification with debounce
+  useEffect(() => {
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+    }
+
+    const website = form.website.trim();
+    if (!website) {
+      setWebsiteStatus("idle");
+      setWebsiteMessage("");
+      setIsHttps(false);
+      return;
+    }
+
+    // Basic URL format check
+    const urlPattern = /^(https?:\/\/)?([\da-z\.-]+)\.([a-z\.]{2,6})([\/\w \.-]*)*\/?$/;
+    if (!urlPattern.test(website)) {
+      setWebsiteStatus("invalid");
+      setWebsiteMessage("Invalid URL format");
+      setIsHttps(false);
+      return;
+    }
+
+    // Check HTTPS
+    const hasHttps = website.startsWith('https://') || (!website.startsWith('http://'));
+    setIsHttps(hasHttps);
+
+    setWebsiteStatus("checking");
+    setWebsiteMessage("Checking website...");
+
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/verify-website", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: website }),
+        });
+        const data = await res.json();
+
+        if (data.isLive && data.isHttps) {
+          setWebsiteStatus("verified");
+          setWebsiteMessage(`Website verified: ${data.title || 'Live website'}`);
+        } else if (data.isLive && !data.isHttps) {
+          setWebsiteStatus("invalid");
+          setWebsiteMessage("Website is live but not using HTTPS");
+        } else {
+          setWebsiteStatus("invalid");
+          setWebsiteMessage("Website is not accessible or fake");
+        }
+      } catch {
+        setWebsiteStatus("error");
+        setWebsiteMessage("Could not verify website");
+      }
+    }, 800); // 800ms debounce
+  }, [form.website]);
 
   const validate = (): boolean => {
     const errors: Record<string, string> = {};
@@ -44,6 +106,12 @@ export default function LeadForm() {
     if (!form.website.trim()) errors.website = "Website is required";
     if (!form.service.trim()) errors.service = "Service of interest is required";
     if (!form.goal.trim()) errors.goal = "Goal is required";
+    
+    // Prevent submission if website is not verified
+    if (form.website.trim() && websiteStatus === "invalid") {
+      errors.website = "Please enter a valid, accessible website";
+    }
+    
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -99,13 +167,45 @@ export default function LeadForm() {
         </Field>
 
         <Field label="Website" error={fieldErrors.website}>
-          <input
-            className="input"
-            value={form.website}
-            onChange={update("website")}
-            placeholder="acme.com"
-            disabled={status === "loading"}
-          />
+          <div className="relative">
+            <input
+              className="input pr-10"
+              value={form.website}
+              onChange={update("website")}
+              placeholder="acme.com"
+              disabled={status === "loading"}
+            />
+            {websiteStatus === "verified" && (
+              <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                <span className="text-green-500 text-sm font-medium">✓</span>
+              </div>
+            )}
+            {websiteStatus === "invalid" && (
+              <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                <span className="text-red-500 text-sm font-medium">✗</span>
+              </div>
+            )}
+            {websiteStatus === "checking" && (
+              <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                <div className="w-4 h-4 border-2 border-gray-300 border-t-blue-500 rounded-full animate-spin"></div>
+              </div>
+            )}
+          </div>
+          {websiteMessage && (
+            <span className={`text-xs mt-1 block ${
+              websiteStatus === "verified" ? "text-green-600" :
+              websiteStatus === "invalid" ? "text-red-600" :
+              websiteStatus === "checking" ? "text-gray-500" :
+              "text-gray-500"
+            }`}>
+              {websiteMessage}
+            </span>
+          )}
+          {!isHttps && form.website && websiteStatus !== "idle" && websiteStatus !== "checking" && (
+            <span className="text-xs text-amber-600 mt-1 block">
+              ⚠️ HTTPS not detected - consider using HTTPS for security
+            </span>
+          )}
         </Field>
 
         <Field label="Service of interest" error={fieldErrors.service}>

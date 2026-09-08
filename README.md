@@ -239,6 +239,12 @@ DATABASE_URL="postgresql://user:password@host:5432/database?sslmode=require"
 OPENROUTER_API_KEY="your-openrouter-api-key-here"
 ```
 
+**For Supabase (recommended):** Use the pooler connection string for better performance and reliability in production:
+1. Go to your Supabase project
+2. Navigate to **Project Settings** → **Connect** → **ORMs** → **Prisma**
+3. Copy the **Transaction Mode** connection string (ends with `:6543` and includes `pgbouncer=true`)
+4. Format: `postgresql://postgres:[password]@aws-0-[region].pooler.supabase.com:6543/postgres?pgbouncer=true`
+
 Get a free Postgres `DATABASE_URL` at https://neon.tech or https://supabase.com.
 Get an OpenRouter API key at https://openrouter.ai/keys.
 
